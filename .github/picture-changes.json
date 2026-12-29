@@ -1,0 +1,49 @@
+{
+ "changes": [
+  {
+   "branch": "library-says-what-it-knows",
+   "screens": ["LibraryScreen"],
+   "reason": "The title of the saved tracks has no number while the library loads for the first time."
+  },
+  {
+   "branch": "library-states-drawn",
+   "screens": ["LibraryScreen"],
+   "reason": "The states of the library without its lists are drawn for the first time."
+  },
+  {
+   "branch": "first-read-of-the-device",
+   "screens": ["OnDeviceScreen", "DownloadQueuePage", "ListenScreen"],
+   "reason": "The start of the app, before the library is read, is drawn for the first time."
+  },
+  {
+   "branch": "playlist-page-states",
+   "screens": ["DetailScreen"],
+   "reason": "A playlist of the device is drawn while it loads."
+  },
+  {
+   "branch": "sheets-that-did-not-load",
+   "screens": ["AddSongsSheet", "MoveToFolderDialog"],
+   "reason": "The sheet and the question are drawn without their lists for the first time."
+  },
+  {
+   "branch": "pages-without-content",
+   "screens": ["PageScreen", "ListenScreen", "SourceDetailsSheet"],
+   "reason": "A mix without songs says that nothing is there, and two states are drawn for the first time."
+  },
+  {
+   "branch": "empty-texts-checked",
+   "screens": ["AddToPlaylistSheet"],
+   "reason": "The sheet is drawn without its playlists for the first time."
+  },
+  {
+   "branch": "video-buttons-that-work",
+   "screens": ["VideoPage"],
+   "reason": "The page of a music video is drawn for the first time."
+  },
+  {
+   "branch": "video-reason-above-the-button",
+   "screens": ["VideoPage"],
+   "reason": "The reason of a failure stands above the button, and the loading indicator has the place of the button."
+  }
+ ]
+}

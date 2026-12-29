@@ -1,0 +1,27 @@
+name: Change of a base
+
+# The checks judge a pull request from the branch that it goes into: its size, its changelog, its fixes and its pictures. GitHub keeps the results when that branch is
+# changed by hand, and it starts no run of the checks for it. So a pull request that was checked on top of another one could go into main with checks that never saw
+# the difference to main. This workflow only marks the moment. The workflow Stack results starts after it, with the code of main, and reports the check Full run as
+# failed for the head commit (scripts/stack_run.py). It leaves the commit alone when GitHub moved the pull request itself after a merge below.
+#
+# The event pull_request gives this run no permission to write anything, and GitHub starts it on a public repository. The event pull_request_target would give the
+# permission. GitHub blocks it by default here, so every run of it ended with startup_failure and no job.
+#
+# The event also comes for each change of the title or the text. The job is skipped then, so the run does not end with success, and Stack results does nothing.
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions: {}
+
+jobs:
+  mark:
+    name: Note a change of the base
+    if: github.event.changes.base && github.event.pull_request.state == 'open'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Say what comes next
+        run: echo "The base was changed. The workflow Stack results looks at the pull request now."

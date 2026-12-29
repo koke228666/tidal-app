@@ -1,0 +1,76 @@
+name: Run on an emulator
+description: Starts an emulator and runs a script on it, and starts the emulator again once when it does not come up or is lost.
+# A job of the device tests waited an hour for an emulator that had gone offline, and a job in another run waited ten minutes for one. Both are faults of the machine
+# and not of the code. The emulator is started again once in the same job, and the log says so. The script marks the emulator as ready with the file
+# build-log/emulator-ready when it has prepared it (see scripts/emulator_alive.sh), and a failure after the marker is a failure of the tests or of the
+# build. It is never answered by a new start, so that no test is run again to make it pass. The script of the device tests takes the marker back when
+# the emulator is lost and no test has failed (scripts/run_tests_with_adb.py). The second start then runs only the tests that have no result. When the
+# emulator fails twice, the step fails at once. The record of the losses names the test that ran each time, and a job with one keeps it as an artifact of
+# its own, so that scripts/lost_emulators.py can count the losses of many runs without their other files.
+# The first start downloads the emulator and its system image, which takes about a minute and several times as long on a bad moment of the service. The log says when that
+# began and when it was done, and scripts/check_job_times.py does not count the time above the usual one against the time budget of the job.
+inputs:
+  api-level:
+    description: The Android version of the system image, such as 29 or 37.0.
+    required: true
+  script:
+    description: The commands to run on the emulator, one on each line.
+    required: true
+  profile:
+    description: The hardware profile of the device. The default of the emulator when it is left out.
+    default: ''
+  cores:
+    description: The number of cores of the emulator.
+    default: '2'
+runs:
+  using: composite
+  steps:
+    - id: first
+      continue-on-error: true
+      shell: bash
+      env:
+        EMULATOR_ATTEMPT: '1'
+        EMULATOR_CORES: ${{ inputs.cores }}
+        API: ${{ inputs.api-level }}
+        PROFILE: ${{ inputs.profile }}
+        COMMANDS: ${{ inputs.script }}
+      run: scripts/run_on_emulator.sh "$API" "$PROFILE"
+    - id: stop
+      if: steps.first.outcome == 'failure' && hashFiles('build-log/emulator-ready') == ''
+      shell: bash
+      run: |
+        echo "::warning::The emulator did not come up, or it was lost. It is started again, once."
+        # What is left of the first emulator would hold the port of the second.
+        pkill -f qemu-system || true
+        "$ANDROID_HOME/platform-tools/adb" kill-server || true
+        sleep 3
+        # An emulator that stands still does not follow the request to end.
+        pkill -KILL -f qemu-system || true
+    - id: second
+      if: steps.stop.outcome == 'success'
+      continue-on-error: true
+      shell: bash
+      env:
+        EMULATOR_ATTEMPT: '2'
+        EMULATOR_CORES: ${{ inputs.cores }}
+        API: ${{ inputs.api-level }}
+        PROFILE: ${{ inputs.profile }}
+        COMMANDS: ${{ inputs.script }}
+      run: scripts/run_on_emulator.sh "$API" "$PROFILE"
+    - name: Keep the record of a lost emulator
+      if: always() && hashFiles('build-log/lost-emulators.json') != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: lost-emulator-${{ github.job }}-${{ strategy.job-index }}
+        retention-days: 90
+        path: build-log/lost-emulators.json
+    - name: Stop the job when the emulator failed
+      if: always() && steps.first.outcome != 'success' && steps.second.outcome != 'success'
+      shell: bash
+      run: |
+        if [ "${{ steps.stop.outcome }}" = "success" ] && [ ! -f build-log/emulator-ready ]; then
+          echo "::error::The emulator failed twice, on the first start and on the start again. The log of each start is above."
+        else
+          echo "::error::The device tests or the build failed. That is no fault of the emulator, so it was not started again."
+        fi
+        exit 1

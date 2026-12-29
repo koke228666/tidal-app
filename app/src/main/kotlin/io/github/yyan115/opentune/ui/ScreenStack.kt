@@ -1,45 +1,60 @@
 package io.github.yyan115.opentune.ui
 
+import io.github.yyan115.opentune.core.chain
+
 /**
- * The screens of the app as a stack, and the name of each screen. The screen that is shown is the top of the stack. Everything that a
- * screen remembers, such as how far a list is scrolled, the tab that is chosen and the text that was typed, is kept while the screen is
- * on the stack, so it is still there when a screen above it closes. The root of the app keeps it with `SaveableStateProvider`.
+ * The screens of the app as a stack, and the name of each screen. The screen that is shown is the
+ * top of the stack. Everything that a screen remembers, such as how far a list is scrolled, the tab
+ * that is chosen and the text that was typed, is kept while the screen is on the stack, so it is
+ * still there when a screen above it closes. The root of the app keeps it with [KeptScreens].
  */
 object ScreenStack {
     fun settingsPage(page: SettingsPage) = "settings.${page.name}"
 
-    fun detail(id: String) = "detail:$id"
-
-    /** A page that opened over the others. [depth] is its place on the stack, so the same page twice on the stack has two places. */
-    fun page(depth: Int, key: String) = "page:$depth:$key"
+    /**
+     * A page that opened over the main screens. Its number tells it from the same page in another
+     * place, and it stays when a page below it closes.
+     */
+    fun page(opened: OpenedPage) = "page:${opened.number}:${opened.page.key}"
 
     /**
-     * The screen that is shown. The order is the order of the choices in the root: the download queue, Settings with its page,
-     * the pages that opened over the others, a detail page, and last the main screen that is chosen with the navigation.
+     * The screen that is shown. The order is the order of the choices in the root: the download
+     * queue, Settings with its page, the page that opened last, and then the main screen that is
+     * chosen with the navigation.
      */
-    fun top(destination: String, settingsOpen: Boolean, settingsPage: SettingsPage?, downloadsOpen: Boolean, detailId: String?, pageKeys: List<String>): String = when {
+    fun top(
+        destination: String,
+        settingsOpen: Boolean,
+        settingsPage: SettingsPage?,
+        downloadsOpen: Boolean,
+        opened: OpenPages
+    ): String = when {
         downloadsOpen -> DOWNLOADS
         settingsOpen -> settingsPage?.let(::settingsPage) ?: SETTINGS
-        pageKeys.isNotEmpty() -> page(pageKeys.lastIndex, pageKeys.last())
-        detailId != null -> detail(detailId)
-        else -> destination
+        else -> opened.entries.lastOrNull()?.let(::page) ?: destination
     }
 
-    /** Every screen that is on the stack. The four main screens stay for the whole run of the app. */
-    fun onStack(destination: String, settingsOpen: Boolean, settingsPage: SettingsPage?, downloadsOpen: Boolean, detailId: String?, pageKeys: List<String>): Set<String> = buildSet {
-        addAll(MAIN)
-        add(destination)
+    /**
+     * Every screen that is on the stack. The main screens, [destinations], stay as long as the app
+     * offers them. Most of them need the account of TIDAL, so a sign-out forgets what they
+     * remember, such as the open folder and the text in the search field of the library.
+     */
+    fun onStack(
+        destinations: List<String>,
+        settingsOpen: Boolean,
+        settingsPage: SettingsPage?,
+        downloadsOpen: Boolean,
+        opened: OpenPages
+    ): Set<String> = buildSet {
+        addAll(destinations)
         if (settingsOpen) {
             add(SETTINGS)
-            var page = settingsPage
-            while (page != null) { add(settingsPage(page)); page = page.parent }
+            chain(settingsPage) { it.parent }.forEach { add(settingsPage(it)) }
         }
         if (downloadsOpen) add(DOWNLOADS)
-        detailId?.let { add(detail(it)) }
-        pageKeys.forEachIndexed { depth, key -> add(page(depth, key)) }
+        opened.entries.forEach { add(page(it)) }
     }
 
     const val SETTINGS = "settings"
     const val DOWNLOADS = "downloads"
-    private val MAIN = listOf("home", "search", "library", "device")
 }

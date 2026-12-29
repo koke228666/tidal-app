@@ -1,12 +1,15 @@
 package io.github.yyan115.opentune.data
 
+import android.os.SystemClock
 import androidx.media3.common.util.UnstableApi
 import io.github.yyan115.opentune.BuildConfig
 import io.github.yyan115.opentune.OpenTuneApp
 import io.github.yyan115.opentune.core.Listen
 import io.github.yyan115.opentune.core.ListenBrainzClient
 import io.github.yyan115.opentune.core.ListenUpload
+import io.github.yyan115.opentune.core.ServerPause
 import io.github.yyan115.opentune.core.Track
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,35 +22,192 @@ import kotlinx.coroutines.withContext
 @UnstableApi
 class Scrobbler(private val app: OpenTuneApp) {
     private val lock = Mutex()
-    private val client by lazy { ListenBrainzClient(app.http, { app.settings.state.value.scrobbleServer }, { app.sessions.scrobbleToken() }, BuildConfig.VERSION_NAME) }
-    val enabled: Boolean get() = app.settings.state.value.scrobble && !app.sessions.scrobbleToken().isNullOrBlank()
+    private val pause = ServerPause(SystemClock::elapsedRealtime)
+
+    /**
+     * The switch, the server and the token belong together, so they change and are read as one. The
+     * library is never used under this lock, because the main thread takes it.
+     */
+    private val login = Any()
+
+    /**
+     * The client for the server and the token as they are now, or null while scrobbling is off, has
+     * no token or has a login that waits. It keeps to this server and this token, so that no token
+     * reaches the server of another one. It is asked for again before each request.
+     */
+    private fun client(): ListenBrainzClient? = synchronized(login) {
+        val settings = app.settings.state.value
+        val on = settings.scrobble && !app.sessions.loginHeld
+        val token = if (on) app.sessions.scrobbleToken() else null
+        if (token.isNullOrBlank()) return null
+        val server = app.sessions.scrobbleServer ?: settings.scrobbleServer
+        ListenBrainzClient(app.http, { server }, { token }, BuildConfig.VERSION_NAME)
+    }
+
+    /**
+     * Keeps what the listener set. It throws when the token cannot be stored, and then nothing has
+     * changed. A login that waits is theirs again when they switch it on as it is, and its listens
+     * go out. With another server or token its listens are removed, so that they reach no other
+     * profile.
+     */
+    fun save(enabled: Boolean, server: String, token: String) {
+        val address = server.trim().ifBlank { Settings().scrobbleServer }
+        val another: Boolean
+        synchronized(login) {
+            another = waitsForAnother(address, token.trim())
+            // The token and its server are written in one step.
+            app.sessions.setScrobbleToken(token, address)
+        }
+        // A login that waits sends nothing, so its listens are removed before anything goes.
+        if (another) app.library.clearScrobbles()
+        synchronized(login) {
+            if (enabled || another) app.sessions.heldLogin = null
+            app.settings.update { it.copy(scrobble = enabled, scrobbleServer = address) }
+        }
+    }
+
+    /** Whether a login waits, and [server] and [token] are not that one. */
+    private fun waitsForAnother(server: String, token: String): Boolean {
+        val waiting = app.sessions.heldLogin ?: return false
+        val before = waiting.ifEmpty {
+            print(app.settings.state.value.scrobbleServer, app.sessions.scrobbleToken().orEmpty())
+        }
+        return before != print(server, token)
+    }
+
+    /** Turns scrobbling off and forgets the login. */
+    fun forget() = save(enabled = false, server = "", token = "")
+
+    /**
+     * Turns scrobbling off and lets the login and the listens that wait stay, because nobody can
+     * say whose they are. [save] gives them back or removes them. [listensWait] says whether
+     * there are such listens.
+     */
+    fun hold(listensWait: Boolean) = synchronized(login) {
+        if (listensWait || app.sessions.storesScrobbleToken) {
+            // A token that cannot be read at the moment is compared when it is claimed.
+            val token = app.sessions.scrobbleToken()
+            val server = app.settings.state.value.scrobbleServer
+            app.sessions.heldLogin = token?.let { print(server, it) }.orEmpty()
+        }
+        app.settings.update { it.copy(scrobble = false) }
+    }
+
+    /**
+     * The login is written to two files of preferences. Where the settings could not be written,
+     * they are put right: a login that waits is off, and the server is the one of the token.
+     */
+    fun restore() {
+        val settings = app.settings.state.value
+        val on = settings.scrobble && !app.sessions.loginHeld
+        val server = app.sessions.scrobbleServer ?: settings.scrobbleServer
+        if (on == settings.scrobble && server == settings.scrobbleServer) return
+        app.settings.update { it.copy(scrobble = on, scrobbleServer = server) }
+    }
+
+    /** Tells a server and token from others without keeping the token twice. */
+    private fun print(server: String, token: String): String = MessageDigest.getInstance("SHA-256")
+        .digest("$server\n$token".toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** A file without an artist tag has nothing worth sending. */
-    private fun sendable(track: Track) = !(track.isFile && (track.artist.isBlank() || track.artist == app.getString(io.github.yyan115.opentune.R.string.import_unknown_artist)))
+    private fun sendable(track: Track) = !(
+        track.isFile && (
+            track.artist.isBlank() || track.artist ==
+                app.getString(io.github.yyan115.opentune.R.string.import_unknown_artist)
+            )
+        )
 
     suspend fun playingNow(track: Track) {
-        if (!enabled || !sendable(track)) return
-        withContext(Dispatchers.IO) { runCatching { client.playingNow(track.artist, track.title, track.album, track.durationMs) } }
+        if (!sendable(track) || !pause.over) return
+        withContext(Dispatchers.IO) {
+            val client = client() ?: return@withContext
+            runCatching {
+                client.playingNow(track.artist, track.title, track.album, track.durationMs)
+            }
+                .onFailure {
+                    pause.startAfter(it)
+                    app.debugLog.fault(
+                        Fault.SCROBBLE_FAILED,
+                        "playing now",
+                        it,
+                        DebugLog.song(track)
+                    )
+                }
+        }
     }
 
     suspend fun listened(track: Track, startedAtMs: Long) {
-        if (!enabled || !sendable(track)) return
-        withContext(Dispatchers.IO) {
-            val listen = Listen(startedAtMs / 1000, track.artist, track.title, track.album, track.durationMs, track.trackNumber)
-            app.library.queueScrobble(listen.listenedAt, client.listenJson(listen).toString())
+        if (!sendable(track)) return
+        val queued = withContext(Dispatchers.IO) {
+            val listen = Listen(
+                startedAtMs / 1000,
+                track.artist,
+                track.title,
+                track.album,
+                track.durationMs,
+                track.trackNumber
+            )
+            runCatching {
+                val client = client() ?: return@withContext false
+                app.library.queueScrobble(listen.listenedAt, client.listenJson(listen).toString())
+            }
+                .onFailure {
+                    app.debugLog.fault(
+                        Fault.SCROBBLE_FAILED,
+                        "listen not queued",
+                        it,
+                        DebugLog.song(track)
+                    )
+                }.isSuccess
         }
-        flush()
+        if (queued) flush()
     }
 
-    /** Sends the queued listens. A batch that the server refuses for good is dropped, and a server that cannot take them at the moment keeps the queue for later. */
+    /**
+     * Sends the queued listens. A batch that the server refuses for good is dropped, and a server
+     * that cannot take them at the moment keeps the queue for later. The upload is left out while
+     * the server wants to be left alone. The login is read again for each batch, so a listener who
+     * turns scrobbling off ends an upload that runs. A failure is written down and never reaches
+     * the caller.
+     */
     suspend fun flush() {
-        if (!enabled) return
+        if (!pause.over) return
         lock.withLock {
-            withContext(Dispatchers.IO) { ListenUpload.flush({ app.library.pendingScrobbles(50) }, client::submit, app.library::scrobblesSent) }
+            // The upload before this one can have been told to wait.
+            if (!pause.over) return
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    var client: ListenBrainzClient? = null
+                    ListenUpload.flush({
+                        client = client()
+                        if (client == null) emptyList() else app.library.pendingScrobbles(50)
+                    }, { client?.submit(it) }, app.library::scrobblesSent) { error, dropped ->
+                        pause.startAfter(error)
+                        app.debugLog.fault(
+                            Fault.SCROBBLE_FAILED,
+                            if (dropped > 0) {
+                                "$dropped listens refused for good and removed"
+                            } else {
+                                "queued listens wait for the next upload"
+                            },
+                            error
+                        )
+                    }
+                }.onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) {
+                        throw it
+                    } else {
+                        app.debugLog.fault(Fault.SCROBBLE_FAILED, "queued listens not sent", it)
+                    }
+                }
+            }
         }
     }
 
-    /** Checks a server address and token that have not been saved yet. Returns the user name, or null for a rejected token. */
+    /**
+     * Checks a server address and token that have not been saved yet. Returns the user name, or
+     * null for a rejected token.
+     */
     suspend fun check(server: String, token: String): String? = withContext(Dispatchers.IO) {
         ListenBrainzClient(app.http, { server }, { token }).validate()
     }

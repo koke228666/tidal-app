@@ -8,6 +8,10 @@ updates:
     cooldown:
       default-days: 3
     open-pull-requests-limit: 5
+    # Dependabot rebased its open pull requests after merges into main, and each rebase ran the
+    # whole check again. A pull request of Dependabot is brought up to date when it is merged.
+    # The workflow "Locked libraries" adds the lists of the libraries to each pull request.
+    rebase-strategy: disabled
     groups:
       compose:
         patterns:
@@ -29,30 +33,20 @@ updates:
       - dependency-name: com.android.application
         update-types:
           - version-update:semver-major
+      # The Android classes of the Robolectric tests follow the version of Robolectric, which names
+      # the build for each version of Android. They change together with it, by hand.
+      - dependency-name: org.robolectric:android-all-instrumented
       # Gradle 9 needs Android Gradle Plugin 9.1 or newer.
       - dependency-name: gradle-wrapper
         update-types:
           - version-update:semver-major
-      # The next releases of these libraries need compile SDK 37, which needs Android Gradle Plugin 9.1 or newer.
-      # Remove these rules after the plugin upgrade.
-      - dependency-name: androidx.compose:compose-bom
-        update-types:
-          - version-update:semver-major
-          - version-update:semver-minor
-      - dependency-name: io.coil-kt.coil3:*
-        update-types:
-          - version-update:semver-major
-          - version-update:semver-minor
-      - dependency-name: com.squareup.okhttp3:*
-        update-types:
-          - version-update:semver-major
-          - version-update:semver-minor
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
     cooldown:
       default-days: 3
+    rebase-strategy: disabled
     groups:
       actions:
         patterns:

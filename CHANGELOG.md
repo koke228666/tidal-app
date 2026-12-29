@@ -4,6 +4,231 @@ All notable changes to OpenTune are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Download button on mix and radio pages
+
+### Changed
+
+- Round loading indicator on every page
+- Same search field on every page
+- Shorter messages when TIDAL refuses a song
+- Picture in picture icon on the video button
+- Next try of a song or download at the time that a busy TIDAL names
+- Failed download keeping its place in the queue when it is tried again
+
+### Fixed
+
+- Sound playing while paused after a change between 16-bit and 24-bit songs
+- Fade-in at the start of a song on Bit-perfect USB output
+- Song saved after its download was cancelled at the last moment
+- Slow removal of a folder with thousands of songs
+- Crash on Check in the scrobbling settings
+- Artist added twice after two quick taps on Follow
+- Crash when the library cannot be changed, for example with full storage
+- Backup holding only the newest 5,000 plays
+- Songs shown as downloaded after restoring a backup
+- Scrobbling server taken from a backup without a check
+- Crash when restoring from a very large file
+- Play count of the last song lost when playback stops
+- Crash when a car or headset picks a song and its list cannot be read
+- Player freezing while the library is busy with a long write
+- Audio details showing reduced for a 16-bit WAV file after a 24-bit song
+- Cut song file left in a picked folder after an interrupted download
+- Downloads still waiting after sign-out
+- Every waiting download failing when the storage is full
+- 24-bit output staying off for good on a phone that failed its check once
+- Selected option not announced by screen readers in dialogs and menus with a choice
+- Song title in the debug log for a damaged library entry
+- Autoplay and the saved queue not working when playback starts from a headset, a car or the widget
+- Cancel in the download notification answering late on Android 13 and earlier
+- 24-bit songs sent as 16-bit on Bit-perfect USB output on some phones
+- Download failing when it was interrupted at its last byte
+- Song file cut when the song changed on the server during a pause of the download
+- Crash on an answer with thousands of nested brackets
+- Loud, distorted and fast sound after a seek on some phones
+- Name of a downloaded file cut inside an emoji
+- Song shown as downloaded without its file after the storage ran full
+- Downloaded song listed twice after the app was stopped while saving it
+- Parts of a cancelled download left on the device after the app was stopped
+- Screen reader reading a changing position text over a playing video
+- Memory growing with every song that played in a queue
+- Saved songs not loading when a date in an answer of TIDAL is out of range
+- Songs not sent through Bit-perfect USB output in rare cases
+- 32-bit songs sent as 24-bit on Bit-perfect USB output
+- Music videos not sent through Bit-perfect USB output
+- Loading indicator at the top of a page that is still empty
+- Message that nothing is there while a search or a folder loads
+- Buttons under the system buttons and cut navigation labels with the phone on its side
+- Play on a headset or the widget doing nothing or needing two presses
+- Crash after a press of Play on a headset with no saved queue
+- Library showing 0 tracks while it loads
+- Library and playlist folders shown as empty when they could not load
+- On device page and download queue shown as empty when the app starts
+- Playlist on the device showing 0 tracks while it loads
+- Playlist shown as empty after a failed load or in offline mode
+- Add songs shown as empty while it loads or after a failed search
+- No folders yet shown while the playlist folders load
+- Mix without songs showing an empty page
+- No results shown in offline mode for albums, artists and playlists
+- File of a folder shown as added individually while its details load
+- 0 minutes shown for a moment on a running sleep timer
+- Action sent to the wrong TIDAL account after a quick sign-out and in
+- Home of the previous TIDAL account shown to the next one
+- Home loading without end after a sign-out while it loads
+- Searches of the previous TIDAL account shown to the next one
+- Failed downloads of the previous TIDAL account kept for the next
+- Library folder of the previous TIDAL account open for the next one
+- Queue of the previous TIDAL account still there after a sign-out
+- Songs saved by the previous TIDAL account shown as saved for the next
+- Plays sent to the ListenBrainz account of the previous listener
+- 64-bit floating-point files played with 16 bits
+- Visualizer standing still for 8-bit and 64-bit files
+- Playback speed or player volume changed by another app
+- Bit-perfect USB output skipped when Android does not report the DAC
+- Debug log saying that sound starts while the output is refused
+- Bit-perfect USB output skipped after a switch from Bluetooth
+- Bit-perfect USB output skipped after another app used the DAC
+- Slow changes of an open play queue with thousands of songs
+- Slow start of a play queue with thousands of songs
+- Whole play queue written to the storage again every ten seconds during playback
+- Freeze when AI content is switched off with thousands of songs in the play queue
+- Avoid repeats list jumping back when the keyboard closes
+- Replaced song file on the device playing its old content
+- Search text jumping back to an earlier one while typing
+- Song file left in the download folder by a stopped download
+- Song file left in the download folder after the app was stopped
+- Song downloaded again after the app was stopped while saving it
+- Old copy of a download left after the app was stopped while moving it
+- Part of a long list waiting without end in the download queue
+- Playback stopping before a song that is late or cannot be played
+- Download stopped and started again when another song was added at its start
+- Wrong message when the connection broke during sign-in or renewal of the session
+- Message to sign in again and failed downloads during a short outage of TIDAL
+- Message about an unreadable account when the connection broke at the end of sign-in
+- Login page of a network saved as a song
+- Endless wait for a very slow answer of TIDAL
+- Empty line in the debug log at which TalkBack stopped
+- Download failing for good after the app was stopped while saving the part of a song
+- Song skipped after a short failure of the decoder or sound output
+- Music staying silent after a short failure while the screen is off
+- Music starting by itself after Stop when the connection returns or a USB DAC is connected
+- Autoplay starting late while the screen is off
+- Autoplay starting the music again after a pause at the end of the queue
+- Sleep timer not stopping the music at the end of the last song
+- Song file ending at once without a message when it cannot be played
+- Playback stopping at a song file that cannot be read
+- Some M4A files with uncompressed audio of more than 16 bits not playing
+- Noise when playing some M4A files with uncompressed 8-bit audio
+- Wrong format or length shown for some song files
+- Playlist or folder created more than once when the connection broke
+- Endless wait for a very slow answer of the scrobbling server
+- Library not showing a change that TIDAL made before the connection broke
+- Plays of a backup left out without a message when the storage is full
+- Downloads on a memory card lost from the library when the card was away
+- Downloads set to Wi-Fi only going on over mobile data
+- Waiting downloads failing one after another while there is no network
+- Every waiting download failing when the TIDAL session has ended
+- Waiting downloads failing one after another during an outage of TIDAL
+- Songs fetched from TIDAL and thrown away while the download folder is missing
+- Waiting downloads standing still after the storage was full
+- App closing at every start after one entry of the download queue was damaged
+- Song that can never be downloaded after the phone lost its power at the start of its download
+- Download failing too early when it was cancelled after some tries and queued again
+- Playlist opening behind the page that it was tapped on
+- Playlist opening again after it was left, or the next page closing, when saving a change to it took long
+- Another song playing after a tap on the top search result
+- Screen turning off in the middle of a music video
+- Page of a TIDAL link or a notification hidden behind a music video, a menu or a dialog
+- Player, menu or Settings closed by a TIDAL link that cannot be opened
+- Full player that Back and its button could not close after a swipe up while it closed
+- Half-typed name lost when a TIDAL link was opened
+- Music video starting over after a change to dark mode or of the text size
+- Music video starting to play with the screen off
+- Play button of a music video doing nothing after its end
+- Play button of a music video doing nothing after the video failed
+- Controls of a music video disappearing while a screen reader is on
+- Error message of a music video hidden behind the play button
+- Loading indicator of a music video hidden behind the play button
+- Music breaking off when shuffle is switched on or off in a play queue with thousands of songs
+- Music breaking off when AI content is switched off with thousands of songs in the play queue
+- Music video stopping on its way into the picture-in-picture window on Android 17
+- Newest lines of the debug log moving off the screen when song names are included
+- Queue of a TIDAL account back after the app was closed during the sign-out
+- Data of a TIDAL account left when the app ended during the sign-out
+- App closing at the start when the library cannot be read
+- Data of a TIDAL account left after a sign-out with a full storage
+- Searches, queue and ListenBrainz uploads of a TIDAL account passed on to the next one after a sign-out in 0.8.5
+- Action sent to the wrong TIDAL account when another one signs in without a sign-out
+- Song of a TIDAL account put into the queue by a car during the sign-out
+- Cover of an earlier song staying on the widget
+- Library folder of the previous TIDAL account open after a change of theme or text size
+- Parts of file names in the debug log
+- Number of a mix, artist or album in the debug log
+- Name of an own scrobbling server in the debug log
+- Covers requested from TIDAL in offline mode
+- Waiting plays still sent after scrobbling was turned off
+- Scrobbling token sent to the previous server when server and token are changed together
+- Library change missing in a car and in offline mode after a restart
+- Settings for Volume normalization and Allow AI content missing after a sign-out while downloads remain
+
+## [0.8.5] - 2026-12-20
+
+### Added
+
+- Message when the USB DAC has no bit-perfect format for a song
+
+### Changed
+
+- Track number beside the cover in playlist and mix rows
+
+### Fixed
+
+- Crash with thousands of songs in the download queue
+- Songs playing through the Android mixer while Bit-perfect USB output is on
+- Scrollbar missing on mixes and artist radios opened from Home
+- Main screen showing before the full player after a tap on the player notification
+- Text cursor handle of the search field staying on top of a playing video
+- Crash while playing a damaged song file on Android 17
+- End of a song cut off when the next one has a different bit depth
+- Playback stopping by itself just after it starts on Android 13 and 14
+- Crash when shuffle is turned off during a song from the end of an album or playlist
+- Crash at the start of the app with thousands of saved tracks
+- Screen freezing with thousands of songs in the play queue
+- Crash with a song title that ends in half an emoji
+- Parts of a damaged backup restored before the error message
+- Last song hidden with the scrollbar at the end of a long list
+- Message under the custom time of Avoid repeats hidden by the keyboard on a small screen
+
+## [0.8.4] - 2026-12-15
+
+### Added
+
+- Scrollbar on long lists
+- Artist names under each mix
+- Message when a USB DAC stops responding in bit-perfect mode
+
+### Changed
+
+- Song covers in playlist rows
+- All mixes from TIDAL under My Mixes
+- Player notification opens the full player while a song is loaded
+- More detail and millisecond times in the debug log
+
+### Fixed
+
+- Android Auto playing only the selected song of a playlist or Tracks
+- Short pause in playback when Bit-perfect USB output is turned on or off without a USB DAC
+- Interrupted downloads starting over from the beginning
+- Cover and audio format missing in the player after unlocking the phone
+- Continue listening cover filling the screen on tablets and foldables
+- Home opening below its top, past the Continue listening card or its first rows
+- Buttons spanning the whole screen on tablets
+- Playback stopping at a song that cannot play after earlier songs failed
+- Keyboard covering the custom time of Avoid repeats on a small screen
+- Album sort under On device mixing discs and albums with the same name
+- Folder scan skipped when requested as another scan ends
+
 ## [0.8.3] - 2026-12-13
 
 ### Added
@@ -321,14 +546,14 @@ Please note that the minimum supported Android version has been bumped from Andr
 - TIDAL pages, such as Home and Explore, now ask TIDAL for text in the language of the device.
 - Checks for translation: a script rejects text that is written in code, and a device test runs the main screens in a pseudo-language to show that no text is left untranslated.
 
+### Changed
+
+- The ATMOS badge is gone. TIDAL sends this client the stereo mix of every track that also has an Atmos mix, so OpenTune cannot play Atmos. The limit is listed in the usage guide.
+
 ### Fixed
 
 - Missing fields from TIDAL no longer appear as the word "null" in lists.
 - The button row at the bottom of the player wraps onto a second line when the labels do not fit, instead of squeezing them. This affects small screens and longer text.
-
-### Changed
-
-- The ATMOS badge is gone. TIDAL sends this client the stereo mix of every track that also has an Atmos mix, so OpenTune cannot play Atmos. The limit is listed in the usage guide.
 
 ## [0.3.0] - 2026-11-01
 

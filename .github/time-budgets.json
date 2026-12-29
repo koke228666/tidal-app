@@ -1,0 +1,98 @@
+{
+ "check_minutes": 10,
+ "job_minutes": {
+  "New tests, list": 2,
+  "New tests, build for device tests": 5,
+  "New tests, many runs, unit tests part * of *": 8,
+  "New tests, many runs, Android * part * of *": 10,
+  "*New tests, many runs": 2,
+  "Build for device tests": 5,
+  "Release scripts": 2,
+  "Build and lint": 9,
+  "Unit tests": 7,
+  "Thread checks": 6,
+  "Release build": 6,
+  "Preview app": 7,
+  "Picture tests, * screen": 10,
+  "Picture tests": 1,
+  "Mutation tests": 8,
+  "Fix tests on the code of main": 9,
+  "Decision on the device tests": 2,
+  "Place in the stack": 2,
+  "Android * device tests, part * of 8": 8,
+  "Android * device tests": 1,
+  "Full run*": 1,
+  "Time budgets": 2
+ },
+ "waits_for": {
+  "Android * device tests, part * of 8": "Build for device tests",
+  "New tests, many runs, Android * part * of *": "New tests, build for device tests"
+ },
+ "workflows": {
+  "New tests": {
+   "check_minutes": 12
+  }
+ },
+ "service_steps": {
+  "Run ./.github/actions/gradle-cache": {
+   "counted_seconds": 60,
+   "limit_seconds": 300
+  },
+  "Run ./.github/actions/build-results-cache": {
+   "counted_seconds": 25,
+   "limit_seconds": 120
+  },
+  "Save the Gradle cache for the other jobs": {
+   "counted_seconds": 25,
+   "limit_seconds": 60
+  },
+  "Save the results of the tasks for the next builds": {
+   "counted_seconds": 15,
+   "limit_seconds": 120
+  },
+  "Save the results of the tasks for the next builds for the device tests": {
+   "counted_seconds": 5,
+   "limit_seconds": 60
+  },
+  "Install of the emulator and its system image": {
+   "counted_seconds": 90,
+   "limit_seconds": 300
+  }
+ },
+ "test_seconds": 40,
+ "tests": {},
+ "nightly": {
+  "check_minutes": 96,
+  "machine_minutes": 3580,
+  "job_minutes": {
+   "Build for nightly device tests": 5,
+   "Android *, *, part * of 2": 65,
+   "Download queue of * songs, Android *": 111,
+   "Libraries with a known weakness": 2,
+   "Workflows that did not start": 2,
+   "Unit tests of the night": 11,
+   "Long runs and thread checks": 75,
+   "Failed and flaky tests": 9,
+   "Damaged answers and files": 23,
+   "Cuts at every length": 9,
+   "Fuzzing of the readers, *": 51,
+   "Build the release app for the Monkey": 7,
+   "Random touches, Android *": 32,
+   "Random touches with the fake TIDAL, Android *": 38,
+   "Long play, Android *": 60,
+   "Pictures drawn three times, * screen": 13,
+   "Times of the last runs": 4,
+   "Time budgets of the night": 2
+  }
+ },
+ "long_play": {
+  "java_kb_per_minute": { "29": 11, "36": 11 },
+  "native_kb_per_minute": { "29": 47, "36": 12 },
+  "process_kb_per_minute": { "29": 84, "36": 26 },
+  "threads_per_minute": { "29": 0.1, "36": 0.1 },
+  "processor_seconds_per_minute": { "29": 2.9, "36": 1.5 },
+  "kb_per_song": { "29": 1900, "36": 1900 },
+  "cache_percent_of_data": { "29": 100, "36": 100 },
+  "files_kb": { "29": 540, "36": 530 }
+ }
+}

@@ -1,0 +1,28 @@
+// Used by scripts/update_locked_libraries.sh only.
+// The lists hold the libraries that the tasks of the checks read, and not what the tasks make. So each of these tasks asks for its files here, which resolves and
+// downloads its libraries, and does nothing else. No code is compiled, so the lists of a new version are written as well when the code does not compile with
+// it, and the checks of the pull request then show what does not fit.
+// Two kinds of tasks run. One packs the classes of a module into a file, which is empty here, because Gradle reads this file together with the libraries of
+// the app. The other formats the code with Spotless, which asks for ktlint only when it runs, and which compiles nothing either.
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.findAll { task ->
+        !(task instanceof org.gradle.jvm.tasks.Jar) && !task.class.name.startsWith('com.diffplug.gradle.spotless.SpotlessTask')
+            && !(task.name in ['resolveAndLockAll', 'fetchToolsOfOtherSystems'])
+    }.each { task ->
+        task.onlyIf('it only reads its files here') {
+            logger.lifecycle("$task.path reads ${task.inputs.files.files.size()} files and does not run.")
+            false
+        }
+    }
+}
+// The build uses the tool aapt2 in the form for the system of the computer. The lists are written on one system, so this fetches the tool for the others.
+rootProject {
+    tasks.register('fetchToolsOfOtherSystems') {
+        def version = providers.gradleProperty('aapt2Version')
+        doLast {
+            ['linux', 'osx', 'windows'].each { system ->
+                configurations.detachedConfiguration(dependencies.create("com.android.tools.build:aapt2:${version.get()}:$system")).resolve()
+            }
+        }
+    }
+}

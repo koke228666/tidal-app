@@ -11,17 +11,30 @@ name: Release
 #   key is rotated on purpose.
 #
 # Cutting a release
-#   main is protected, so a release has three parts.
+#   main is protected, so a release has four parts.
 #   1. A pull request that prepares the version. List every change that users can see under Unreleased in CHANGELOG.md. On a
 #      branch run "python3 scripts/release.py prepare X.Y.Z", commit VERSION, CHANGELOG.md and fastlane, and open a pull request
 #      titled "Release X.Y.Z". Merge it when the checks pass.
-#   2. A run of this workflow on main with the same version. "dry_run" builds and tests without creating a release.
-#      The workflow runs the checks, verifies VERSION and the changelog entry, builds and signs the APK, checks its certificate,
-#      attests its provenance, installs the previous release on Android 10, 16 and 17 emulators, installs the new APK over it,
-#      starts both and fails when the app stops or logs a crash, and then creates a draft release with the APK and SHA256SUMS.
+#   2. A green nightly run of the merged commit, with every Android version and screen: "gh workflow run nightly.yml --ref main".
+#      Merge nothing else until part 3 has started, because this workflow releases the newest commit of main, and only the nightly
+#      run of that commit counts. "python3 scripts/release.py nightly COMMIT" says whether it is green. The newest run of the commit
+#      that has finished decides, and every one of its jobs must have passed.
+#   3. A run of this workflow on main with the same version. "dry_run" builds and tests without creating a release.
+#      The workflow stops at once when part 2 is missing or red, or when a library of the app has a known weakness without a
+#      reason in scripts/known-weaknesses.txt, and a dry run says so and goes on. It runs the checks, verifies
+#      VERSION and the changelog entry, builds and signs the APK, checks its certificate, attests its provenance, installs the
+#      previous release on Android 10, 16 and 17 emulators, installs the new APK over it, starts both and fails when the app
+#      stops or logs a crash, and then creates a draft release. The draft has four files:
+#      opentune-X.Y.Z.apk, opentune-X.Y.Z-mapping.txt.gz (the R8 mapping of that APK, compressed because it is about 70 MB),
+#      opentune-X.Y.Z.apk.sigstore.json (its provenance attestation) and SHA256SUMS, which lists the other three. The workflow
+#      checks the APK against the provenance file when it writes the files. The job "Verify the release files" checks the files
+#      again in every run, a dry run included, and the draft is created only after that job.
 #      Versions below 1.0.0 are marked as prereleases. A draft is invisible to downloaders and to the update check in the app.
 #      A draft of the same version from an earlier run is replaced.
-#   3. Download the APK from the draft, install it over the current version on a phone, check sign-in, playback and a download,
+#   4. Download the APK from the draft. Run scripts/check_release_file.py with it and the APK of the previous release on an
+#      emulator, and see that "python3 scripts/release.py checked X.Y.Z" passes. It shows that the file of the draft was checked and
+#      that the nightly run of its commit is green, and it runs the check of the real TIDAL service, which needs the session that
+#      "python3 scripts/tidal_service_check.py login" stores on this computer. Install the APK on a phone,
 #      and publish the draft on GitHub or with "gh release edit vX.Y.Z --draft=false".
 #
 # Testing a change before it is merged
@@ -35,7 +48,21 @@ name: Release
 #   scripts/smoke_upgrade.sh NEW.apk PREVIOUS.apk runs the upgrade check with an emulator or a device connected.
 #   For a local signed build set OPENTUNE_KEYSTORE, OPENTUNE_STORE_PASSWORD, OPENTUNE_KEY_PASSWORD and, when the alias differs,
 #   OPENTUNE_KEY_ALIAS in a private environment and run "./gradlew :app:assembleRelease". Keep these values out of shell history
-#   and out of committed Gradle properties.
+#   and out of committed Gradle properties. The mapping file of that build is app/build/outputs/mapping/release/mapping.txt.
+#
+# Checking a download
+#   To check the APK against the provenance file of the release page:
+#     gh attestation verify opentune-X.Y.Z.apk --bundle opentune-X.Y.Z.apk.sigstore.json --repo yyan115/tidal-app
+#
+# Reading a crash line
+#   A release build shortens class and method names, so a frame in a debug log reads "at n2.r0.a:168". Download
+#   opentune-X.Y.Z-mapping.txt.gz from the release page of the version that wrote the log and unpack it with
+#     gunzip opentune-X.Y.Z-mapping.txt.gz
+#   Put each frame of the log on its own line in the form "at n2.r0.a(SourceFile:168)", for example with
+#     sed -E 's/ at /\nat /g; s/(at [^ :]+):([0-9]+)/\1(SourceFile:\2)/g' frames.txt > stack.txt
+#   and translate it with the retrace tool of the Android SDK command line tools:
+#     "$ANDROID_HOME/cmdline-tools/latest/bin/retrace" opentune-X.Y.Z-mapping.txt stack.txt
+#   Use the mapping file of the same version as the app that wrote the log, because every build has its own names.
 #
 # Version numbers
 #   VERSION holds MAJOR.MINOR.PATCH. Gradle derives the Android version code as MAJOR x 1,000,000 + MINOR x 1,000 + PATCH,
@@ -62,11 +89,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  nightly:
+    name: Nightly run of the release commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads the runs of the workflow Nightly and their jobs.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the nightly run
+        # A dry run creates no release, so it goes on and says what a release would stop at.
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if message=$(python3 scripts/release.py nightly "$GITHUB_SHA" 2>&1); then
+            echo "$message"
+          elif [ "$DRY_RUN" = "true" ]; then
+            echo "::warning title=Nightly run::A release would stop here. $message"
+          else
+            echo "::error title=Nightly run::$message"
+            exit 1
+          fi
+      - name: Ask OSV about the libraries
+        # A weakness of a library of the app can become known after the nightly run. A dry run goes on here as well.
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if python3 scripts/known_weaknesses.py; then
+            echo "No library of the app stops a release."
+          elif [ "$DRY_RUN" = "true" ]; then
+            echo "::warning title=Weak library in the app::A release would stop here."
+          else
+            exit 1
+          fi
+
   check:
-    # The checks read the results of their own jobs. A called workflow gets no permission that the calling job does not have.
+    needs: nightly
+    # The checks read the results and the logs of their own jobs. A called workflow gets no permission that the calling job does not have.
     permissions:
       contents: read
       actions: read
+      # The checks ask for it to read the merged pull request on a push to main. A release does not use it.
+      pull-requests: read
     uses: ./.github/workflows/check.yml
 
   build:
@@ -99,13 +168,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-provider: basic
-          cache-read-only: true
+          cache-disabled: true
+      - uses: ./.github/actions/gradle-cache
       - name: Install Android SDK packages
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.1' 'build-tools;36.0.0'
       - name: Restore signing key
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -124,7 +193,10 @@ jobs:
         run: |
           mkdir dist
           cp app/build/outputs/apk/release/app-release.apk "dist/opentune-$VERSION.apk"
-          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          # The mapping of this build turns the shortened names in a crash line back into real names. A later build has other names.
+          # It is compressed because it is about 70 MB. -n leaves out the name and the time, so the same mapping gives the same file.
+          gzip -n -9 -c app/build/outputs/mapping/release/mapping.txt > "dist/opentune-$VERSION-mapping.txt.gz"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$apksigner" verify --verbose --print-certs "dist/opentune-$VERSION.apk" | tee "$RUNNER_TEMP/certs.txt"
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt")
           expected=$(tr -d '[:space:]' < .github/signing-certificate.sha256)
@@ -132,12 +204,27 @@ jobs:
             echo "The APK is signed with a different certificate than .github/signing-certificate.sha256." >&2
             exit 1
           fi
-          cd dist
-          sha256sum ./*.apk > SHA256SUMS
+          python3 scripts/app_file_blocks.py "dist/opentune-$VERSION.apk"
       - name: Attest build provenance
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*.apk
+      - name: Add and verify the provenance file
+        # A downloader can check the APK against this file. A file that does not fit the APK stops the run here.
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s "$BUNDLE"
+          cp "$BUNDLE" "dist/opentune-$VERSION.apk.sigstore.json"
+          gh attestation verify "dist/opentune-$VERSION.apk" --bundle "dist/opentune-$VERSION.apk.sigstore.json" --repo "$GITHUB_REPOSITORY"
+      - name: Write SHA256SUMS
+        # It lists every file of the release except itself, so it is written after the last file is in dist.
+        run: |
+          cd dist
+          sha256sum ./* > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
@@ -191,7 +278,8 @@ jobs:
           # The Android 17 image leaves too little room for the app in the default data partition.
           disk-size: 6G
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The clock of Android 10 is slow on most machines without the options after -qemu, see scripts/boot_emulator.sh.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none ${{ matrix.api == 29 && '-qemu -append tsc=reliable -global x86_64-cpu.tsc-frequency=1000000000' || '' }}
           pre-emulator-launch-script: scripts/fix_avd_target.sh ${{ matrix.api }}
           script: SMOKE_SCREENSHOT=upgrade-${{ matrix.api }}.png bash scripts/smoke_upgrade.sh "release/dist/opentune-$VERSION.apk" "$(ls previous/*.apk 2>/dev/null | head -1)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -202,9 +290,39 @@ jobs:
           path: upgrade-${{ matrix.api }}.png
           if-no-files-found: ignore
 
+  verify:
+    name: Verify the release files
+    # It runs in every run, a dry run included, so that the checks are tried before a real release. Only publish needs more than read access.
+    needs: upgrade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+      # gh attestation verify with --bundle needs no token and no attestations permission. The token is read-only.
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      - name: Verify the files
+        # The files must still match the sums and the provenance file, and the sums must cover every file but themselves.
+        working-directory: release/dist
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          listed=$(sed 's/^[0-9a-f]\{64\}  \(\.\/\)\{0,1\}//' SHA256SUMS | LC_ALL=C sort)
+          present=$(ls | grep -vx SHA256SUMS | LC_ALL=C sort)
+          if [ "$listed" != "$present" ]; then
+            echo "SHA256SUMS does not list exactly the other files of the release." >&2
+            exit 1
+          fi
+          gh attestation verify "opentune-$VERSION.apk" --bundle "opentune-$VERSION.apk.sigstore.json" --repo "$GITHUB_REPOSITORY"
+
   publish:
     name: Create the draft release
-    needs: upgrade
+    needs: verify
     if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

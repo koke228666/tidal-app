@@ -1,11 +1,10 @@
 package io.github.yyan115.opentune.ui
 
-import io.github.yyan115.opentune.problemText
-import io.github.yyan115.opentune.R
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.yyan115.opentune.OpenTuneApp
+import io.github.yyan115.opentune.R
 import io.github.yyan115.opentune.core.CarouselLayout
 import io.github.yyan115.opentune.core.CarouselModule
 import io.github.yyan115.opentune.core.PageCodec
@@ -16,13 +15,17 @@ import io.github.yyan115.opentune.core.ReleaseType
 import io.github.yyan115.opentune.core.ServiceException
 import io.github.yyan115.opentune.core.Track
 import io.github.yyan115.opentune.core.TrackListModule
+import io.github.yyan115.opentune.data.AccountHolder
+import io.github.yyan115.opentune.data.Fault
+import io.github.yyan115.opentune.data.RequestLog
+import io.github.yyan115.opentune.problemText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -34,38 +37,80 @@ data class PageUi(
     /** Items appended to a module after the first response, keyed by module id. */
     val moreReleases: Map<String, List<Release>> = emptyMap(),
     val moreTracks: Map<String, List<Track>> = emptyMap(),
-    val loadingMore: Set<String> = emptySet(),
+    val loadingMore: Set<String> = emptySet()
 )
 
-/** Loads and caches TIDAL pages. The cache shows the last response at once while a fresh one loads. */
+/**
+ * Loads and caches TIDAL pages. The cache shows the last response at once while a fresh one loads.
+ */
 @androidx.media3.common.util.UnstableApi
 class PagesViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as OpenTuneApp
     private val mutable = MutableStateFlow<Map<String, PageUi>>(emptyMap())
     val state: StateFlow<Map<String, PageUi>> = mutable.asStateFlow()
+    private val work = AccountWork(viewModelScope)
 
-    private fun update(key: String, transform: (PageUi) -> PageUi) = mutable.update { it + (key to transform(it[key] ?: PageUi())) }
+    /** TIDAL makes the pages for the listener, so none of them stays for the next one. */
+    private val accountHolder = AccountHolder {
+        mutable.value = emptyMap()
+        work.end()
+    }
+
+    init {
+        app.account.add(accountHolder)
+    }
+
+    override fun onCleared() = app.account.remove(accountHolder)
+
+    private fun update(key: String, transform: (PageUi) -> PageUi) = mutable.update {
+        it + (key to transform(it[key] ?: PageUi()))
+    }
 
     fun load(route: PageRoute, force: Boolean = false) {
         val key = route.key
         val current = mutable.value[key]
         if (current?.loading == true) return
-        if (!force && current?.page != null && System.currentTimeMillis() - current.loadedAt < FRESH_MS) return
+        if (!force && current?.page != null &&
+            System.currentTimeMillis() - current.loadedAt < FRESH_MS
+        ) {
+            return
+        }
         update(key) { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
+        work.launch {
             val account = app.tidal.accountId
             if (current?.page == null) {
                 val cached = withContext(Dispatchers.IO) { app.library.cache(account, "page:$key") }
-                cached?.let { runCatching { PageCodec.parse(JSONObject(it)) }.getOrNull() }?.let { page -> update(key) { it.copy(page = page) } }
+                cached?.let {
+                    app.debugLog.readOrNull(
+                        Fault.CACHE_UNREADABLE,
+                        "page ${RequestLog.shape(key)}"
+                    ) { PageCodec.parse(JSONObject(it)) }
+                }
+                    ?.let { page -> update(key) { it.copy(page = page) } }
             }
             val offline = app.settings.state.value.offline
             if (offline || !app.tidal.signedIn) {
-                update(key) { it.copy(loading = false, error = if (it.page == null) app.getString(if (offline) R.string.page_error_offline else R.string.page_error_signed_out) else null) }
+                update(key) {
+                    it.copy(
+                        loading = false,
+                        error = if (it.page == null) {
+                            app.getString(
+                                if (offline) {
+                                    R.string.page_error_offline
+                                } else {
+                                    R.string.page_error_signed_out
+                                }
+                            )
+                        } else {
+                            null
+                        }
+                    )
+                }
                 return@launch
             }
             try {
                 val json = app.tidal.pageJson(route.path, route.query)
-                val page = PageCodec.parse(json)
+                val page = withEveryMix(PageCodec.parse(json))
                 withContext(Dispatchers.IO) {
                     app.library.cache(account, "page:$key", json.toString())
                     app.library.pruneCache("page:", MAX_CACHED_PAGES)
@@ -73,34 +118,114 @@ class PagesViewModel(application: Application) : AndroidViewModel(application) {
                 update(key) { PageUi(page = page, loadedAt = System.currentTimeMillis()) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                update(key) { it.copy(loading = false, error = if (it.page == null) app.pageError(error) else null) }
+                val kept = mutable.value[key]?.page?.let { ", earlier page kept" }.orEmpty()
+                app.debugLog.fault(
+                    Fault.PAGE_LOAD_FAILED,
+                    "${RequestLog.shape(key)}$kept",
+                    error
+                )
+                update(key) {
+                    it.copy(
+                        loading = false,
+                        error = if (it.page == null) {
+                            app.pageError(error)
+                        } else {
+                            null
+                        }
+                    )
+                }
             }
         }
     }
 
+    /**
+     * A row of mixes holds every mix of the listener, as TIDAL's app shows them. TIDAL sends the
+     * first few of a row with their number, and the rest is asked for at once. A row whose rest
+     * cannot be loaded keeps what TIDAL sent, and the log says why.
+     */
+    private suspend fun withEveryMix(page: PageData): PageData = page.copy(
+        modules = page.modules.map { module ->
+            val path = (module as? CarouselModule)?.dataPath
+            if (module !is CarouselModule || module.layout != CarouselLayout.MIXES ||
+                path == null || module.items.size >= module.total
+            ) {
+                return@map module
+            }
+            val items = module.items.toMutableList()
+            try {
+                while (items.size < module.total && items.size < MAX_MIXES) {
+                    val next = PageCodec.releases(
+                        app.tidal.moduleItems(path, items.size),
+                        module.layout,
+                        ReleaseType.MIX
+                    ).filter { mix -> items.none { it.id == mix.id } }
+                    if (next.isEmpty()) break
+                    items += next
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                app.debugLog.fault(
+                    Fault.PAGE_LOAD_FAILED,
+                    "rest of a row of mixes: ${items.size} of ${module.total}",
+                    error
+                )
+            }
+            module.copy(items = items)
+        }
+    )
+
     fun loadMore(routeKey: String, module: PageModule) {
-        val path = when (module) { is CarouselModule -> module.dataPath; is TrackListModule -> module.dataPath; else -> null } ?: return
+        val path = when (module) {
+            is CarouselModule -> module.dataPath
+            is TrackListModule -> module.dataPath
+            else -> null
+        }
+            ?: return
         val entry = mutable.value[routeKey] ?: return
         if (module.id in entry.loadingMore) return
         update(routeKey) { it.copy(loadingMore = it.loadingMore + module.id) }
-        viewModelScope.launch {
+        work.launch {
             try {
                 when (module) {
                     is CarouselModule -> {
                         val shown = module.items.size + (entry.moreReleases[module.id]?.size ?: 0)
-                        val next = PageCodec.releases(app.tidal.moduleItems(path, shown), module.layout, layoutKind(module.layout))
-                        update(routeKey) { it.copy(moreReleases = it.moreReleases + (module.id to (it.moreReleases[module.id].orEmpty() + next))) }
+                        val next = PageCodec.releases(
+                            app.tidal.moduleItems(path, shown),
+                            module.layout,
+                            layoutKind(module.layout)
+                        )
+                        update(routeKey) {
+                            it.copy(
+                                moreReleases = it.moreReleases +
+                                    (module.id to (it.moreReleases[module.id].orEmpty() + next))
+                            )
+                        }
                     }
+
                     is TrackListModule -> {
                         val shown = module.tracks.size + (entry.moreTracks[module.id]?.size ?: 0)
                         val next = PageCodec.tracks(app.tidal.moduleItems(path, shown))
-                        update(routeKey) { it.copy(moreTracks = it.moreTracks + (module.id to (it.moreTracks[module.id].orEmpty() + next))) }
+                        update(routeKey) {
+                            it.copy(
+                                moreTracks = it.moreTracks +
+                                    (module.id to (it.moreTracks[module.id].orEmpty() + next))
+                            )
+                        }
                     }
+
                     else -> Unit
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-            } finally { update(routeKey) { it.copy(loadingMore = it.loadingMore - module.id) } }
+                app.debugLog.fault(
+                    Fault.PAGE_LOAD_FAILED,
+                    "more of a row of ${RequestLog.shape(routeKey)}",
+                    error
+                )
+            } finally {
+                // A page that was forgotten in the meantime does not come back for this.
+                if (isActive) update(routeKey) { it.copy(loadingMore = it.loadingMore - module.id) }
+            }
         }
     }
 
@@ -116,7 +241,14 @@ class PagesViewModel(application: Application) : AndroidViewModel(application) {
                 if (next.isEmpty()) break
                 result += next
             }
-        } catch (error: Exception) { if (error is CancellationException) throw error }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            app.debugLog.fault(
+                Fault.PAGE_LOAD_FAILED,
+                "all songs of a row: ${result.size} of ${module.total} loaded",
+                error
+            )
+        }
         return result.distinctBy { it.id }
     }
 
@@ -132,11 +264,18 @@ class PagesViewModel(application: Application) : AndroidViewModel(application) {
         const val FRESH_MS = 5 * 60_000L
         const val MAX_CACHED_PAGES = 60
         const val MAX_PLAY_ALL = 500
+
+        /** A listener has a few mixes. A row that claims more than this is read no further. */
+        const val MAX_MIXES = 50
     }
 }
 
 internal fun android.content.Context.pageError(error: Throwable): String = when (error) {
-    is ServiceException, is io.github.yyan115.opentune.core.ProtectedStreamException -> problemText(error)
+    is ServiceException, is io.github.yyan115.opentune.core.ProtectedStreamException -> problemText(
+        error
+    )
+
     is java.io.IOException -> getString(R.string.page_error_unreachable)
+
     else -> getString(R.string.page_error_generic)
 }

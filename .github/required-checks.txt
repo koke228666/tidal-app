@@ -1,7 +1,18 @@
 Build and lint
+Build for device tests
 Release scripts
+Preview app
+Mutation tests
+Fix tests on the code of main
 Android 29 device tests
 Android 33 device tests
 Android 36 device tests
 Android 37.0 device tests
+Time budgets
 Analyze Kotlin
+Release build
+Unit tests
+Thread checks
+Picture tests
+Full run
+New tests, many runs

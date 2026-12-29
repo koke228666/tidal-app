@@ -100,8 +100,7 @@
     <string name="library_saved_tracks">Saved tracks</string>
     <string name="library_mixes">Mixes</string>
     <string name="library_refresh">Refresh library</string>
-    <string name="library_filter">Search</string>
-    <string name="library_filter_clear">Clear filter</string>
+    <string name="search_placeholder">Search</string>
     <string name="library_sort_by">Sort by %1$s</string>
     <string name="library_no_saved">No saved tracks</string>
     <string name="library_no_matches">No matches</string>
@@ -236,7 +235,6 @@
     <string name="track_share">Share link</string>
     <string name="track_share_title">Share track</string>
     <string name="track_remove_local">Remove download</string>
-    <string name="track_unreadable">This audio file is no longer readable</string>
     <string name="track_remove_title">Remove this track?</string>
     <string name="track_remove_local_text">The file stays where it is. Only its entry in the library is removed.</string>
     <string name="track_remove_download_text">The downloaded copy is removed from this device</string>
@@ -267,7 +265,6 @@
     <string name="player_track_options">Track options</string>
     <string name="player_artwork">Artwork for %1$s</string>
     <string name="player_next_in_queue">Next in queue</string>
-    <string name="player_open_queue">Open queue</string>
     <string name="player_source_details">Audio details</string>
     <string name="player_shuffle">Shuffle</string>
     <string name="player_previous">Previous track</string>
@@ -362,7 +359,6 @@
         <item quantity="one">%d failed</item>
         <item quantity="other">%d failed</item>
     </plurals>
-    <string name="downloads_unnamed">Download</string>
     <string name="download_progress">%1$d%%</string>
     <string name="download_current_status">Downloading · %1$d%%</string>
     <plurals name="downloads_waiting">
@@ -391,7 +387,6 @@
     <string name="setup_continue">Continue</string>
     <string name="download_error_interrupted">The connection was interrupted. Retry the download.</string>
     <string name="download_error_save">The audio could not be saved. Check available storage and retry.</string>
-    <string name="download_waiting">Waiting</string>
     <string name="download_queued_wifi">Queued · Wi-Fi only</string>
     <string name="download_queued">Queued</string>
     <string name="download_cancel">Cancel download</string>
@@ -414,7 +409,6 @@
     <string name="login_progress">Signing in</string>
     <string name="settings_account">Account</string>
     <string name="settings_connected">Connected to TIDAL</string>
-    <string name="settings_playback">Playback</string>
     <string name="settings_quality_wifi">Wi-Fi audio quality</string>
     <string name="settings_quality_mobile">Mobile audio quality</string>
     <string name="settings_off">Off</string>
@@ -462,7 +456,6 @@
     <string name="appearance_in_use">In use</string>
     <string name="licenses_space">Space Grotesk</string>
     <string name="licenses_mono">JetBrains Mono</string>
-    <string name="settings_listening">Listening</string>
     <string name="settings_data">Data</string>
     <string name="settings_autoplay">Autoplay</string>
     <string name="settings_autoplay_text">Continue with similar music when the queue ends</string>
@@ -614,14 +607,14 @@
     <string name="error_session_expired">Your TIDAL session expired. Sign in again.</string>
     <string name="error_session_not_renewed">Your session could not be renewed</string>
     <string name="error_lossy_audio">TIDAL returned lossy audio instead of lossless. Sign in again, or choose High quality to allow AAC.</string>
-    <string name="error_preview_only">TIDAL offered only a preview. Check that your subscription covers this content.</string>
+    <string name="error_preview_only">TIDAL sent only a 30-second preview. Your subscription may have ended.</string>
     <string name="error_stream_invalid">TIDAL sent a stream that OpenTune cannot read</string>
     <string name="error_stream_unsupported">This stream format is not supported</string>
     <string name="error_protected_stream">This stream requires content protection that this app does not support</string>
     <string name="error_refresh_playlist">Refresh this playlist before editing it</string>
     <string name="error_playlist_changed">This playlist changed elsewhere. Refresh it before editing again.</string>
     <string name="error_unreadable_response">TIDAL sent a response that OpenTune cannot read</string>
-    <string name="error_http_forbidden">TIDAL denied access. Check that your subscription is active and available in your region.</string>
+    <string name="error_http_forbidden">TIDAL refused the request. Your subscription may have ended.</string>
     <string name="error_http_not_found">This item is no longer available in your region</string>
     <string name="error_http_rate_limit">TIDAL is limiting requests. Wait a moment and try again.</string>
     <string name="error_http_server">TIDAL is temporarily unavailable. Try again shortly.</string>
@@ -669,6 +662,13 @@
     <string name="debug_log_names">Include song names</string>
     <string name="debug_log_view">View debug log</string>
     <string name="output_not_responding">Audio output is not responding</string>
+    <string name="bitperfect_failed_title">Bit-perfect output failed</string>
+    <string name="bitperfect_failed_text">The USB DAC stopped responding at %1$s.</string>
+    <string name="bitperfect_unavailable_title">Bit-perfect output unavailable</string>
+    <string name="bitperfect_unavailable_text">Android offers no bit-perfect format for %1$s on this USB DAC.</string>
+    <string name="bitperfect_reduced_text">This phone does not support %1$s.</string>
+    <!-- The scrollbar of a long list, as a screen reader names it -->
+    <string name="fast_scroll">Fast scroll</string>
 
     <!-- Audio details: the path of the audio -->
     <string name="source_decoder">Decoder</string>

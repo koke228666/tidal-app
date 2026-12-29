@@ -1,96 +1,136 @@
 package io.github.yyan115.opentune
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.util.UnstableApi
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.yyan115.opentune.ScreenMatrix.Row
 import io.github.yyan115.opentune.ui.MainViewModel
-import io.github.yyan115.opentune.ui.OpenTuneTheme
-import io.github.yyan115.opentune.ui.appThemes
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Every screen in every state, on the settings of the phone that the covering array lists, under the layout rules and the contrast rule.
- * The settings are the theme, the size of the text, the size of the screen and the direction of the text.
+ * Every screen in every state, on the settings of the phone that the covering array lists, under
+ * the layout rules and the contrast rule. The settings are the theme, the size of the text, the
+ * size of the screen and the direction of the text. The picture tests on the build machine run the
+ * same matrix on the same catalog.
  */
 @UnstableApi
 @RunWith(org.junit.runners.Parameterized::class)
-class ScreenMatrixTest(private val screen: String) {
+class ScreenMatrixTest(private val part: String) {
+    @get:Rule(order = -3)
+    val display = DisplaySettings()
+
+    @get:Rule(order = -2)
+    val cleanup = LibraryCleanup()
+
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private class Size(val name: String, val width: Int, val height: Int)
+    private class Shown(val case: ScreenCase, val row: Row, val tick: Int)
 
     companion object {
-        /** One test for each screen of the registry, so that the report names the screen that breaks a rule. */
-        @JvmStatic @org.junit.runners.Parameterized.Parameters(name = "{0}") fun screens(): List<String> = ScreenRegistry.rendered.sorted().filter { name -> InstrumentationRegistry.getArguments().getString("matrixScreens")?.split(",")?.contains(name) ?: true }
-        private val rows: List<List<Any>> by lazy { CoveringArray.generate(settings(), argument("matrixStrength", 2)) }
-        private fun settings(): List<List<Any>> = listOf(appThemes.map { it.id }, listOf(1.0f, 1.3f, 2.0f), listOf(Size("small", 320, 568), Size("normal", 393, 852), Size("wide", 600, 960)), listOf(LayoutDirection.Ltr, LayoutDirection.Rtl))
-        private fun argument(name: String, default: Int) = InstrumentationRegistry.getArguments().getString(name)?.toIntOrNull() ?: default
-    }
+        /**
+         * The most states of a screen that one test shows. The time of a test grows with its
+         * states, so a screen with more of them has a second test, and a third. A sheet is a window
+         * of its own and takes about half as long again for each state as a page, and the slower
+         * build machines take up to twice the time of the faster ones. Four states keep a test of a
+         * sheet inside the time that .github/time-budgets.json gives one test on both.
+         */
+        private const val STATES = 4
 
+        /**
+         * The states of each test by its name, which is the one of the screen, so that the report
+         * names the screen that breaks a rule. A further test of a screen adds its number.
+         */
+        private val parts: Map<String, List<ScreenCase>> by lazy {
+            val cases = ScreenCatalog.cases() + ScreenCatalog.deviceCases()
+            ScreenRegistry.rendered.sorted().flatMap { screen ->
+                cases.filter { it.screen == screen }.chunked(STATES).mapIndexed { index, states ->
+                    (if (index == 0) screen else "$screen, part ${index + 1}") to states
+                }
+            }.toMap()
+        }
+
+        @JvmStatic
+        @org.junit.runners.Parameterized.Parameters(name = "{0}")
+        fun screens(): List<String> = parts.keys.filter { name ->
+            InstrumentationRegistry.getArguments().getString(
+                "matrixScreens"
+            )?.split(",")?.contains(name.substringBefore(','))
+                ?: true
+        }
+        private val rows: List<Row> by lazy { ScreenMatrix.rows(argument("matrixStrength", 2)) }
+        private fun argument(name: String, default: Int) =
+            InstrumentationRegistry.getArguments().getString(name)?.toIntOrNull() ?: default
+    }
 
     @Test fun everyScreenInEveryStateKeepsTheRulesOnEverySetting() {
         val model = ViewModelProvider(compose.activity)[MainViewModel::class.java]
-        // The three device jobs of the CI each run a third of the rows, and together they run all of them. A run by hand runs every row.
+        // The three device jobs of the CI each run a third of the rows, and together they run all
+        // of them. A run by hand runs every row.
         val stride = argument("matrixStride", 1)
         val offset = argument("matrixOffset", 0)
-        // A message of the system that rises over the top of the screen hides a text, and the check would then report a text that is fine.
-        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("settings put global heads_up_notifications_enabled 0").close()
+        display.noPopUps()
         val failures = mutableListOf<String>()
         var renders = 0
         var saved = 0
         val started = System.currentTimeMillis()
-        class Shown(val case: ScreenCase, val row: List<Any>, val tick: Int)
-        val shown = androidx.compose.runtime.mutableStateOf<Shown?>(null)
+        val checksBefore = AccessibilityChecks.milliseconds
+        val shown = mutableStateOf<Shown?>(null)
         compose.setContent {
-            val now = shown.value
-            if (now != null) androidx.compose.runtime.key(now.tick) {
-                val theme = now.row[0] as String; val scale = now.row[1] as Float; val size = now.row[2] as Size; val direction = now.row[3] as LayoutDirection
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), LocalLayoutDirection provides direction) {
-                    OpenTuneTheme(theme) {
-                        // The app paints its background itself, so the screen is shown on it as it is on a phone.
-                        androidx.compose.material3.Surface(Modifier.size(size.width.dp, size.height.dp).testTag("matrix-screen"), color = androidx.compose.material3.MaterialTheme.colorScheme.background) { now.case.content(model) }
+            shown.value?.let { now ->
+                key(now.tick) { ScreenMatrix.Frame(now.case, now.row, model) }
+            }
+        }
+        for ((caseIndex, case) in parts.getValue(part).withIndex()) {
+            for ((rowIndex, row) in rows.withIndex()) {
+                if ((rowIndex + caseIndex) % stride != offset) continue
+                val where = ScreenMatrix.where(case, row)
+                renders++
+                // The first read of the layout rules waits until the screen is at rest.
+                shown.value = Shown(case, row, renders)
+                try {
+                    val layout = LayoutRules.problems(compose, case.screen) +
+                        NothingThere.problems(compose, case)
+                    val name = "matrix-${case.screen}-${case.state}-$renders".replace(' ', '-')
+                    val contrast = if (rowIndex % 6 == 0) {
+                        Readability.problems(compose, keepProblems = name.takeIf { saved < 12 })
+                    } else {
+                        emptyList()
                     }
+                    // The first few screens that break a rule are kept as pictures, so that the
+                    // report can be read against what was on the screen.
+                    if ((layout.isNotEmpty() || contrast.isNotEmpty()) && saved < 12) {
+                        saved++
+                        if (contrast.isEmpty()) {
+                            val _ = Readability.problems(compose, keep = name)
+                        }
+                    }
+                    layout.forEach { failures += "$where: $it" }
+                    contrast.forEach { failures += "$where: $it" }
+                } catch (covered: OtherWindowOverTheApp) {
+                    // The rows after this one would say the same.
+                    throw covered
+                } catch (error: Throwable) {
+                    android.util.Log.e("ScreenMatrix", "$where: the rules could not run", error)
+                    failures += "$where: the rules could not run: " +
+                        "${error.javaClass.simpleName} ${error.message?.take(120)}"
                 }
             }
         }
-        for ((caseIndex, case) in ScreenCatalog.cases().filter { it.screen == screen }.withIndex()) {
-            for ((rowIndex, row) in rows.withIndex()) {
-                if ((rowIndex + caseIndex) % stride != offset) continue
-                val size = row[2] as Size
-                val where = "${case.screen} (${case.state}) in ${row[0]}, text ${row[1]}x, ${size.name} screen, ${if (row[3] == LayoutDirection.Rtl) "right to left" else "left to right"}"
-                renders++
-                shown.value = Shown(case, row, renders)
-                compose.waitForIdle()
-                try {
-                    val layout = LayoutRules.problems(compose)
-                    val contrast = if (rowIndex % 6 == 0) Readability.problems(compose) else emptyList()
-                    // The first few screens that break a rule are kept as pictures, so that the report can be read against what was on the screen.
-                    if ((layout.isNotEmpty() || contrast.isNotEmpty()) && saved < 12) { saved++; Readability.problems(compose, keep = "matrix-${case.screen}-${case.state}-$renders".replace(' ', '-')) }
-                    layout.forEach { failures += "$where: $it" }; contrast.forEach { failures += "$where: $it" }
-                } catch (error: Throwable) { failures += "$where: the rules could not run: ${error.javaClass.simpleName} ${error.message?.take(120)}" }
-            }
-        }
-        android.util.Log.i("ScreenMatrix", "$renders renders in ${(System.currentTimeMillis() - started) / 1000} s, ${failures.size} problems")
-        // The message groups the problems by screen and by rule, with the first example of each, so that a long list can be read.
-        fun kind(line: String) = line.substringAfter(": ").let { rest -> listOf("overlap", "outside the screen", "a control with no name", "controls on top of each other", "has contrast").firstOrNull { rest.contains(it) } ?: rest.take(30) }
-        val groups = failures.distinct().groupBy { it.substringBefore(" (") + " / " + kind(it) }
+        android.util.Log.i(
+            "ScreenMatrix",
+            "$renders renders in ${(System.currentTimeMillis() - started) / 1000} s, " +
+                "${(AccessibilityChecks.milliseconds - checksBefore) / 1000} s of them for " +
+                "the accessibility checks, " +
+                "${failures.size} problems"
+        )
         failures.distinct().forEach { android.util.Log.w("ScreenMatrix", it) }
-        assertTrue("$renders renders, ${failures.size} problems in ${groups.size} groups:\n" + groups.entries.sortedByDescending { it.value.size }.joinToString("\n") { "${it.value.size} x ${it.key}, for example: ${it.value.first().take(260)}" }, failures.isEmpty())
+        assertTrue(ScreenMatrix.report(renders, failures), failures.isEmpty())
     }
 }
